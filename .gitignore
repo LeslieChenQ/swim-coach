@@ -1,0 +1,14 @@
+﻿node_modules/
+dist/
+build/
+.dart_tool/
+.gradle/
+*.apk
+*.rar
+*.log
+.env
+compact_log.txt
+.playwright-cli/
+.workbuddy-ai/
+app/build/
+app/web-build/

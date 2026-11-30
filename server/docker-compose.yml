@@ -1,0 +1,32 @@
+version: '3.9'
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: qingcheng_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: qingcheng
+      POSTGRES_PASSWORD: qingcheng_prod_password
+      POSTGRES_DB: qingcheng_swim
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build: .
+    container_name: qingcheng_api
+    restart: always
+    depends_on:
+      - postgres
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DATABASE_URL: "postgresql://qingcheng:qingcheng_prod_password@postgres:5432/qingcheng_swim?schema=public"
+      JWT_SECRET: "${JWT_SECRET:-qingcheng-prod-secret-change-me}"
+      SMS_PROVIDER: "${SMS_PROVIDER:-mock}"
+      PUSH_PROVIDER: "${PUSH_PROVIDER:-mock}"
+
+volumes:
+  pgdata:

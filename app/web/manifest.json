@@ -1,0 +1,11 @@
+{
+  "name": "青橙私教",
+  "short_name": "青橙私教",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#F4F9FA",
+  "theme_color": "#0097A7",
+  "description": "游泳俱乐部约课、消课确认、四式技能树与馆长管理系统",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false
+}

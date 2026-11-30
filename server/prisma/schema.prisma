@@ -1,0 +1,364 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model ClubSetting {
+  id                  String   @id @default("default")
+  clubName            String   @default("青橙游泳俱乐部")
+  freeCancelHours     Int      @default(6)
+  autoConfirmHours    Int      @default(24)
+  lowBalanceThreshold Int      @default(3)
+  updatedAt           DateTime @updatedAt
+}
+
+model Venue {
+  id           String              @id @default(cuid())
+  name         String
+  address      String
+  phone        String?
+  openTime     String              @default("09:00")
+  closeTime    String              @default("21:00")
+  laneCount    Int                 @default(6)
+  notes        String?
+  isActive     Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  coaches      CoachProfile[]
+  packages     EnrollmentPackage[]
+  coachSlots   CoachSlot[]
+  fixedClasses FixedClass[]
+  sessions     LessonSession[]
+}
+
+model User {
+  id               String                 @id @default(cuid())
+  phone            String                 @unique
+  passwordHash     String?
+  name             String
+  roles            String                 @default("PARENT") // 逗号分隔: MANAGER,COACH,PARENT
+  avatarColor      String                 @default("#0097A7")
+  isActive         Boolean                @default(true)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  coachProfile     CoachProfile?
+  students         Student[]              @relation("GuardianStudents")
+  feeOverrides     CoachFeeOverride[]     @relation("CoachFeeOverrides")
+  primaryPackages  EnrollmentPackage[]    @relation("PrimaryCoachPackages")
+  subPackages      EnrollmentPackage[]    @relation("SubstituteCoachPackages")
+  createdPackages  EnrollmentPackage[]    @relation("CreatedPackages")
+  approvedPackages EnrollmentPackage[]    @relation("ApprovedPackages")
+  auditLogs        PackageAuditLog[]      @relation("AuditOperator")
+  coachSlots       CoachSlot[]            @relation("CoachSlots")
+  fixedClasses     FixedClass[]           @relation("CoachFixedClasses")
+  sessions         LessonSession[]        @relation("CoachSessions")
+  timingLogs       SwimTimingLog[]        @relation("TimingRecorder")
+  skillUpdates     StudentSkillProgress[] @relation("SkillUpdater")
+  notifications    AppNotification[]      @relation("UserNotifications")
+}
+
+model SmsCode {
+  id        String   @id @default(cuid())
+  phone     String
+  code      String
+  used      Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model CoachProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String   @default("高级游泳教练")
+  specialties    String   @default("蛙泳,自由泳,少儿启蒙")
+  bio            String?
+  certificates   String?  @default("国家社会体育指导员(游泳),高级救生员证")
+  defaultVenueId String?
+  defaultVenue   Venue?   @relation(fields: [defaultVenueId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Student {
+  id               String                 @id @default(cuid())
+  name             String
+  gender           String                 @default("M") // M | F
+  birthDate        String?                // YYYY-MM-DD
+  levelTag         String                 @default("零基础")
+  healthNotes      String?
+  guardianPhone    String
+  guardianName     String?
+  guardianId       String?
+  guardian         User?                  @relation("GuardianStudents", fields: [guardianId], references: [id])
+  isActive         Boolean                @default(true)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  packages         EnrollmentPackage[]
+  fixedMemberships FixedClassMember[]
+  attendances      AttendanceRecord[]
+  timingLogs       SwimTimingLog[]
+  skillProgress    StudentSkillProgress[]
+
+  @@index([guardianPhone])
+  @@index([guardianId])
+}
+
+model CourseTemplate {
+  id              String              @id @default(cuid())
+  name            String
+  classType       String              // ONE_ON_ONE | SMALL_GROUP | LONG_TERM
+  totalLessons    Int
+  referencePrice  Float
+  maxStudents     Int                 @default(1)
+  validityDays    Int                 @default(180)
+  defaultCoachFee Float               @default(100) // 每确认消课1节计入教练的默认课时费
+  description     String?
+  isActive        Boolean             @default(true)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  packages        EnrollmentPackage[]
+  feeOverrides    CoachFeeOverride[]
+}
+
+model CoachFeeOverride {
+  id           String         @id @default(cuid())
+  coachId      String
+  coach        User           @relation("CoachFeeOverrides", fields: [coachId], references: [id], onDelete: Cascade)
+  templateId   String
+  template     CourseTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  feePerLesson Float
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([coachId, templateId])
+}
+
+model EnrollmentPackage {
+  id                    String             @id @default(cuid())
+  studentId             String
+  student               Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  templateId            String
+  template              CourseTemplate     @relation(fields: [templateId], references: [id])
+  classType             String             // ONE_ON_ONE | SMALL_GROUP | LONG_TERM
+  venueId               String?
+  venue                 Venue?             @relation(fields: [venueId], references: [id])
+  primaryCoachId        String?
+  primaryCoach          User?              @relation("PrimaryCoachPackages", fields: [primaryCoachId], references: [id])
+  substituteCoachId     String?
+  substituteCoach       User?              @relation("SubstituteCoachPackages", fields: [substituteCoachId], references: [id])
+  totalLessons          Int
+  consumedLessons       Int                @default(0) // 已正式确认消课
+  pendingConfirmLessons Int                @default(0) // 待家长确认消课
+  paidAmount            Float
+  paymentNote           String?
+  approvalStatus        String             @default("APPROVED") // APPROVED | PENDING_APPROVAL | REJECTED
+  rejectReason          String?
+  status                String             @default("ACTIVE") // ACTIVE | COMPLETED | EXPIRED | DISABLED
+  createdById           String
+  createdBy             User               @relation("CreatedPackages", fields: [createdById], references: [id])
+  approvedById          String?
+  approvedBy            User?              @relation("ApprovedPackages", fields: [approvedById], references: [id])
+  approvedAt            DateTime?
+  expiresAt             DateTime?
+  lowBalanceAlerted     Boolean            @default(false)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  auditLogs             PackageAuditLog[]
+  fixedMemberships      FixedClassMember[]
+  attendances           AttendanceRecord[]
+
+  @@index([studentId, status])
+  @@index([approvalStatus])
+}
+
+model PackageAuditLog {
+  id           String            @id @default(cuid())
+  packageId    String
+  package      EnrollmentPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  action       String            // CREATE_APPLY | APPROVE_OPEN | REJECT_OPEN | MANUAL_ADJUST | CONSUME_DEDUCT | REVERSE_REFUND
+  deltaLessons Int               @default(0)
+  amountDelta  Float             @default(0)
+  operatorId   String
+  operator     User              @relation("AuditOperator", fields: [operatorId], references: [id])
+  remark       String?
+  createdAt    DateTime          @default(now())
+}
+
+model CoachSlot {
+  id        String         @id @default(cuid())
+  coachId   String
+  coach     User           @relation("CoachSlots", fields: [coachId], references: [id], onDelete: Cascade)
+  venueId   String
+  venue     Venue          @relation(fields: [venueId], references: [id])
+  startTime DateTime
+  endTime   DateTime
+  status    String         @default("OPEN") // OPEN | BOOKED | CLOSED
+  createdAt DateTime       @default(now())
+  session   LessonSession?
+
+  @@index([coachId, startTime])
+  @@index([venueId, startTime])
+}
+
+model FixedClass {
+  id               String             @id @default(cuid())
+  name             String
+  classType        String             // SMALL_GROUP | LONG_TERM
+  venueId          String
+  venue            Venue              @relation(fields: [venueId], references: [id])
+  coachId          String
+  coach            User               @relation("CoachFixedClasses", fields: [coachId], references: [id])
+  maxCapacity      Int                @default(6)
+  scheduleRuleDesc String?
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  members          FixedClassMember[]
+  sessions         LessonSession[]
+}
+
+model FixedClassMember {
+  id           String            @id @default(cuid())
+  fixedClassId String
+  fixedClass   FixedClass        @relation(fields: [fixedClassId], references: [id], onDelete: Cascade)
+  studentId    String
+  student      Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  packageId    String
+  package      EnrollmentPackage @relation(fields: [packageId], references: [id])
+  joinedAt     DateTime          @default(now())
+
+  @@unique([fixedClassId, studentId])
+}
+
+model LessonSession {
+  id                  String             @id @default(cuid())
+  classType           String             // ONE_ON_ONE | SMALL_GROUP | LONG_TERM
+  venueId             String
+  venue               Venue              @relation(fields: [venueId], references: [id])
+  coachId             String
+  coach               User               @relation("CoachSessions", fields: [coachId], references: [id])
+  fixedClassId        String?
+  fixedClass          FixedClass?        @relation(fields: [fixedClassId], references: [id])
+  slotId              String?            @unique
+  slot                CoachSlot?         @relation(fields: [slotId], references: [id])
+  title               String
+  startTime           DateTime
+  endTime             DateTime
+  status              String             @default("SCHEDULED") // SCHEDULED | COMPLETED | CANCELLED
+  batchDistanceMeters Int?
+  commonSummary       String?
+  rollcallAt          DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  attendances         AttendanceRecord[]
+
+  @@index([coachId, startTime])
+  @@index([venueId, startTime])
+}
+
+model AttendanceRecord {
+  id                  String            @id @default(cuid())
+  sessionId           String
+  session             LessonSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentId           String
+  student             Student           @relation(fields: [studentId], references: [id])
+  packageId           String
+  package             EnrollmentPackage @relation(fields: [packageId], references: [id])
+  attendanceStatus    String            @default("BOOKED") // BOOKED | LEAVE_PENDING | LEAVE_APPROVED | CANCELLED_FREE | PRESENT | ABSENT_DEDUCT | ABSENT_WAIVED
+  leaveReason         String?
+  leaveRequestedAt    DateTime?
+  leaveReviewedById   String?
+  leaveReviewNote     String?
+  deductStatus        String            @default("NONE") // NONE | PENDING_CONFIRM | CONFIRMED | DISPUTED | REVERSED
+  deductLessons       Int               @default(0)
+  autoConfirmDeadline DateTime?
+  confirmedAt         DateTime?
+  confirmMethod       String?           // PARENT_MANUAL | AUTO_TIMEOUT | MANAGER_RESOLVE
+  disputeReason       String?
+  managerResolveNote  String?
+  coachFeeEarned      Float             @default(0)
+  distanceMeters      Int               @default(0)
+  coachComment        String?
+  skillUpdatesJson    String?           // JSON string of [{nodeName, status}]
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  timings             SwimTimingLog[]
+
+  @@unique([sessionId, studentId])
+  @@index([deductStatus, autoConfirmDeadline])
+  @@index([studentId, createdAt])
+}
+
+model SwimTimingLog {
+  id              String            @id @default(cuid())
+  studentId       String
+  student         Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  attendanceId    String?
+  attendance      AttendanceRecord? @relation(fields: [attendanceId], references: [id], onDelete: SetNull)
+  stroke          String            // FREESTYLE | BREASTSTROKE | BACKSTROKE | BUTTERFLY | MEDLEY
+  distanceMeters  Int               // 25 | 50 | 100 | 200 | 400
+  durationSeconds Float
+  recordedById    String
+  recordedBy      User              @relation("TimingRecorder", fields: [recordedById], references: [id])
+  note            String?
+  recordedAt      DateTime          @default(now())
+
+  @@index([studentId, stroke, distanceMeters])
+}
+
+model SkillCategory {
+  id        String      @id @default(cuid())
+  name      String
+  code      String      @unique
+  colorHex  String      @default("#0097A7")
+  sortOrder Int         @default(0)
+  nodes     SkillNode[]
+}
+
+model SkillNode {
+  id          String                 @id @default(cuid())
+  categoryId  String
+  category    SkillCategory          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  sortOrder   Int                    @default(0)
+  isActive    Boolean                @default(true)
+  progress    StudentSkillProgress[]
+}
+
+model StudentSkillProgress {
+  id          String    @id @default(cuid())
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  skillNodeId String
+  skillNode   SkillNode @relation(fields: [skillNodeId], references: [id], onDelete: Cascade)
+  status      String    @default("NOT_STARTED") // NOT_STARTED | PRACTICING | MASTERED
+  note        String?
+  updatedById String
+  updatedBy   User      @relation("SkillUpdater", fields: [updatedById], references: [id])
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([studentId, skillNodeId])
+}
+
+model AppNotification {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  type           String   // BOOKING | LEAVE | CONFIRM_DEDUCT | LOW_BALANCE | PACKAGE_APPROVAL | SYSTEM
+  title          String
+  content        String
+  relatedType    String?
+  relatedId      String?
+  isRead         Boolean  @default(false)
+  pushDispatched Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
